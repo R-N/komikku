@@ -130,6 +130,11 @@ class LibraryPreferences(
     fun filterCategoriesInclude() = preferenceStore.getStringSet(FILTER_LIBRARY_CATEGORIES_INCLUDE_PREF_KEY, emptySet())
 
     fun filterCategoriesExclude() = preferenceStore.getStringSet(FILTER_LIBRARY_CATEGORIES_EXCLUDE_PREF_KEY, emptySet())
+
+    fun filterStale() = preferenceStore.getEnum("pref_filter_library_stale", TriState.DISABLED)
+
+    /** Entry is stale after this many times its usual release interval without a new chapter. 0 disables it. */
+    fun staleThreshold() = preferenceStore.getInt("pref_library_stale_threshold", 3)
     // KMK <--
 
     fun filterTracking(id: Int) = preferenceStore.getEnum(

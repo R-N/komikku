@@ -30,16 +30,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.util.fastForEach
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AdaptiveSheet
 import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.models.MigrationLatestChapterFilter
+import mihon.domain.migration.models.MigrationMatchMode
 import mihon.feature.common.utils.getLabel
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.components.material.Button
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -153,11 +157,21 @@ fun MigrationConfigScreenSheet(
                     subtitle = null,
                     preference = preferences.migrationHideUnmatched(),
                 )
-                MigrationSheetSwitchItem(
-                    title = stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesTitle),
-                    subtitle = stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesSubtitle),
-                    preference = preferences.migrationHideWithoutUpdates(),
+                // KMK -->
+                MigrationSheetChoiceItem(
+                    title = stringResource(KMR.strings.migrationConfigScreen_latestChapterTitle),
+                    preference = preferences.migrationLatestChapterFilter(),
+                    entries = MigrationLatestChapterFilter.entries,
+                    label = {
+                        when (it) {
+                            MigrationLatestChapterFilter.SHOW_ALL -> KMR.strings.migrationConfigScreen_latestChapter_showAll
+                            MigrationLatestChapterFilter.HIDE_OLDER -> KMR.strings.migrationConfigScreen_latestChapter_hideOlder
+                            MigrationLatestChapterFilter.HIDE_NOT_NEWER ->
+                                KMR.strings.migrationConfigScreen_latestChapter_hideNotNewer
+                        }
+                    },
                 )
+                // KMK <--
                 // KMK -->
                 if (fullSettings) {
                     // KMK <--
@@ -180,11 +194,40 @@ fun MigrationConfigScreenSheet(
                             subtitle = stringResource(MR.strings.migrationConfigScreen_deepSearchModeSubtitle),
                             preference = preferences.migrationDeepSearchMode(),
                         )
-                        MigrationSheetSwitchItem(
-                            title = stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersTitle),
-                            subtitle = stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersSubtitle),
-                            preference = preferences.migrationPrioritizeByChapters(),
+                        // KMK -->
+                        MigrationSheetChoiceItem(
+                            title = stringResource(KMR.strings.migrationConfigScreen_matchModeTitle),
+                            preference = preferences.migrationMatchMode(),
+                            entries = MigrationMatchMode.entries,
+                            label = {
+                                when (it) {
+                                    MigrationMatchMode.SOURCE_PRIORITY ->
+                                        KMR.strings.migrationConfigScreen_matchMode_sourcePriority
+                                    MigrationMatchMode.MOST_CHAPTERS ->
+                                        KMR.strings.migrationConfigScreen_matchMode_mostChapters
+                                    MigrationMatchMode.HIGHEST_CHAPTER ->
+                                        KMR.strings.migrationConfigScreen_matchMode_highestChapter
+                                    MigrationMatchMode.LATEST_UPLOAD ->
+                                        KMR.strings.migrationConfigScreen_matchMode_latestUpload
+                                }
+                            },
                         )
+                        val cachedResultsPref = preferences.migrationCachedResultsPerSource()
+                        val cachedResults by cachedResultsPref.collectAsState()
+                        SliderItem(
+                            value = cachedResults,
+                            valueRange = 0..MAX_CACHED_RESULTS_PER_SOURCE,
+                            label = stringResource(KMR.strings.migrationConfigScreen_cachedResultsTitle),
+                            onChange = cachedResultsPref::set,
+                            valueString = if (cachedResults == 0) stringResource(MR.strings.off) else cachedResults.toString(),
+                        )
+                        Text(
+                            text = stringResource(KMR.strings.migrationConfigScreen_cachedResultsSubtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
+                        )
+                        // KMK <--
                     }
                 }
             }
@@ -256,6 +299,47 @@ private fun MigrationSheetSwitchItem(
 private fun MigrationSheetDividerItem() {
     HorizontalDivider(modifier = Modifier.padding(vertical = MaterialTheme.padding.extraSmall))
 }
+
+// KMK -->
+private const val MAX_CACHED_RESULTS_PER_SOURCE = 10
+
+@Composable
+private fun <T> MigrationSheetChoiceItem(
+    title: String,
+    preference: Preference<T>,
+    entries: List<T>,
+    label: (T) -> StringResource,
+) {
+    val selected by preference.collectAsState()
+    Text(
+        text = title,
+        style = MaterialTheme.typography.header,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = MaterialTheme.padding.small)
+            .padding(horizontal = MaterialTheme.padding.medium),
+    )
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.padding.medium),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+    ) {
+        entries.fastForEach { entry ->
+            FilterChip(
+                selected = entry == selected,
+                onClick = { preference.set(entry) },
+                label = { Text(stringResource(label(entry))) },
+                leadingIcon = {
+                    if (entry == selected) {
+                        Icon(imageVector = Icons.Outlined.Check, contentDescription = null)
+                    }
+                },
+            )
+        }
+    }
+}
+// KMK <--
 
 @Composable
 private fun MigrationSheetWarningItem(

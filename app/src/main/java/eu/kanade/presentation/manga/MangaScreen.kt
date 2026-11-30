@@ -208,7 +208,10 @@ fun MangaScreen(
     coverRatio: MutableFloatState,
     onPaletteScreenClick: () -> Unit,
     hazeState: HazeState,
-    // KMK <--
+    keepDownloads: Boolean,
+    keptChapterIds: Set<Long>,
+    onToggleKeepDownloads: () -> Unit,
+    onMultiKeepDownloadedClicked: (List<Chapter>, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -277,6 +280,10 @@ fun MangaScreen(
             coverRatio = coverRatio,
             onPaletteScreenClick = onPaletteScreenClick,
             hazeState = hazeState,
+            keepDownloads = keepDownloads,
+            keptChapterIds = keptChapterIds,
+            onToggleKeepDownloads = onToggleKeepDownloads,
+            onMultiKeepDownloadedClicked = onMultiKeepDownloadedClicked,
             // KMK <--
         )
     } else {
@@ -339,6 +346,10 @@ fun MangaScreen(
             coverRatio = coverRatio,
             onPaletteScreenClick = onPaletteScreenClick,
             hazeState = hazeState,
+            keepDownloads = keepDownloads,
+            keptChapterIds = keptChapterIds,
+            onToggleKeepDownloads = onToggleKeepDownloads,
+            onMultiKeepDownloadedClicked = onMultiKeepDownloadedClicked,
             // KMK <--
         )
     }
@@ -418,6 +429,10 @@ private fun MangaScreenSmallImpl(
     coverRatio: MutableFloatState,
     onPaletteScreenClick: () -> Unit,
     hazeState: HazeState,
+    keepDownloads: Boolean,
+    keptChapterIds: Set<Long>,
+    onToggleKeepDownloads: () -> Unit,
+    onMultiKeepDownloadedClicked: (List<Chapter>, Boolean) -> Unit,
     // KMK <--
 ) {
     val chapterListState = rememberLazyListState()
@@ -493,6 +508,8 @@ private fun MangaScreenSmallImpl(
                 onClickSourceSettings = onClickSourceSettingsClicked,
                 onClearManga = onClearManga,
                 onOpenMangaFolder = onOpenMangaFolder,
+                keepDownloads = keepDownloads.takeIf { state.manga.favorite && !state.source.isLocal() },
+                onToggleKeepDownloads = onToggleKeepDownloads,
                 onClickRelatedMangas = onRelatedMangasScreenClick.takeIf {
                     !expandRelatedMangas &&
                         showRelatedMangasInOverflow &&
@@ -526,6 +543,10 @@ private fun MangaScreenSmallImpl(
                 onDownloadChapter = onDownloadChapter,
                 onMultiDeleteClicked = onMultiDeleteClicked,
                 fillFraction = 1f,
+                // KMK -->
+                keptChapterIds = keptChapterIds,
+                onMultiKeepDownloadedClicked = onMultiKeepDownloadedClicked,
+                // KMK <--
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -801,6 +822,9 @@ private fun MangaScreenSmallImpl(
                         onDownloadChapter = onDownloadChapter,
                         onChapterSelected = onChapterSelected,
                         onChapterSwipe = onChapterSwipe,
+                        // KMK -->
+                        keptChapterIds = keptChapterIds,
+                        // KMK <--
                     )
                 }
             }
@@ -882,6 +906,10 @@ private fun MangaScreenLargeImpl(
     coverRatio: MutableFloatState,
     onPaletteScreenClick: () -> Unit,
     hazeState: HazeState,
+    keepDownloads: Boolean,
+    keptChapterIds: Set<Long>,
+    onToggleKeepDownloads: () -> Unit,
+    onMultiKeepDownloadedClicked: (List<Chapter>, Boolean) -> Unit,
     // KMK <--
 ) {
     val layoutDirection = LocalLayoutDirection.current
@@ -949,6 +977,8 @@ private fun MangaScreenLargeImpl(
                 onClickSourceSettings = onClickSourceSettingsClicked,
                 onClearManga = onClearManga,
                 onOpenMangaFolder = onOpenMangaFolder,
+                keepDownloads = keepDownloads.takeIf { state.manga.favorite && !state.source.isLocal() },
+                onToggleKeepDownloads = onToggleKeepDownloads,
                 onClickRelatedMangas = onRelatedMangasScreenClick.takeIf {
                     !expandRelatedMangas &&
                         showRelatedMangasInOverflow &&
@@ -985,6 +1015,10 @@ private fun MangaScreenLargeImpl(
                     onDownloadChapter = onDownloadChapter,
                     onMultiDeleteClicked = onMultiDeleteClicked,
                     fillFraction = 0.5f,
+                    // KMK -->
+                    keptChapterIds = keptChapterIds,
+                    onMultiKeepDownloadedClicked = onMultiKeepDownloadedClicked,
+                    // KMK <--
                 )
             }
         },
@@ -1240,6 +1274,9 @@ private fun MangaScreenLargeImpl(
                                 onDownloadChapter = onDownloadChapter,
                                 onChapterSelected = onChapterSelected,
                                 onChapterSwipe = onChapterSwipe,
+                                // KMK -->
+                                keptChapterIds = keptChapterIds,
+                                // KMK <--
                             )
                         }
                     }
@@ -1259,6 +1296,10 @@ private fun SharedMangaBottomActionMenu(
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
     fillFraction: Float,
     modifier: Modifier = Modifier,
+    // KMK -->
+    keptChapterIds: Set<Long>,
+    onMultiKeepDownloadedClicked: (List<Chapter>, Boolean) -> Unit,
+    // KMK <--
 ) {
     MangaBottomActionMenu(
         visible = selected.isNotEmpty(),
@@ -1288,6 +1329,14 @@ private fun SharedMangaBottomActionMenu(
         }.takeIf {
             selected.fastAny { it.downloadState == Download.State.DOWNLOADED }
         },
+        // KMK -->
+        onKeepDownloadedClicked = {
+            onMultiKeepDownloadedClicked(selected.fastMap { it.chapter }, true)
+        }.takeIf { selected.fastAny { it.chapter.id !in keptChapterIds } },
+        onAllowDeleteClicked = {
+            onMultiKeepDownloadedClicked(selected.fastMap { it.chapter }, false)
+        }.takeIf { selected.fastAll { it.chapter.id in keptChapterIds } },
+        // KMK <--
     )
 }
 
@@ -1305,6 +1354,9 @@ private fun LazyListScope.sharedChapterItems(
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
+    // KMK -->
+    keptChapterIds: Set<Long>,
+    // KMK <--
 ) {
     items(
         items = chapters,
@@ -1391,6 +1443,9 @@ private fun LazyListScope.sharedChapterItems(
                     onChapterSwipe = {
                         onChapterSwipe(item, it)
                     },
+                    // KMK -->
+                    keepDownloaded = item.chapter.id in keptChapterIds,
+                    // KMK <--
                 )
             }
         }

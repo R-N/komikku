@@ -141,6 +141,13 @@ object SettingsBrowseScreen : SearchableSettings {
                         preference = sourcePreferences.hideInLibraryItems(),
                         title = stringResource(MR.strings.pref_hide_in_library_items),
                     ),
+                    // KMK -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = sourcePreferences.rankSearchResultsByTitle(),
+                        title = stringResource(KMR.strings.pref_rank_search_results_by_title),
+                        subtitle = stringResource(KMR.strings.pref_rank_search_results_by_title_summary),
+                    ),
+                    // KMK <--
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.extensionStores),
                         subtitle = pluralStringResource(MR.plurals.num_repos, reposCount.toInt(), reposCount),

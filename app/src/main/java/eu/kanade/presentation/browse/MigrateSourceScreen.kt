@@ -8,14 +8,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.SortByAlpha
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -32,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.interactor.SetMigrateSorting
 import eu.kanade.domain.source.model.installedExtension
 import eu.kanade.presentation.browse.components.BaseSourceItem
@@ -40,6 +47,8 @@ import eu.kanade.presentation.components.AnimatedFloatingSearchBox
 import eu.kanade.presentation.components.SOURCE_SEARCH_BOX_HEIGHT
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.browse.migration.sources.MigrateSourceScreenModel
+import eu.kanade.tachiyomi.ui.browse.migration.sources.SourceHealth
+import eu.kanade.tachiyomi.ui.browse.migration.sources.isProblem
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import exh.source.ExhPreferences
 import exh.source.eHentaiSourceIds
@@ -69,6 +78,7 @@ fun MigrateSourceScreen(
     onToggleSortingMode: () -> Unit,
     // KMK -->
     onChangeSearchQuery: (String?) -> Unit,
+    onClickHealth: (Source) -> Unit,
     // KMK <--
 ) {
     val context = LocalContext.current
@@ -97,6 +107,7 @@ fun MigrateSourceScreen(
                 // KMK -->
                 state = state,
                 onChangeSearchQuery = onChangeSearchQuery,
+                onClickHealth = onClickHealth,
                 // KMK <--
             )
     }
@@ -115,11 +126,13 @@ private fun MigrateSourceList(
     // KMK -->
     state: MigrateSourceScreenModel.State,
     onChangeSearchQuery: (String?) -> Unit,
+    onClickHealth: (Source) -> Unit,
     // KMK <--
 ) {
     // KMK -->
     val lazyListState = rememberLazyListState()
     var filterObsoleteSource by rememberSaveable { mutableStateOf(false) }
+    var filterProblemSource by rememberSaveable { mutableStateOf(false) }
     val isHentaiEnabled = remember { Injekt.get<ExhPreferences>().isHentaiEnabled().get() }
 
     BackHandler(enabled = !state.searchQuery.isNullOrBlank()) {
@@ -150,6 +163,16 @@ private fun MigrateSourceList(
                     tint = MaterialTheme.colorScheme.error
                         .takeIf { filterObsoleteSource } ?: LocalContentColor.current,
                 )
+            }
+            if (state.health.values.any { it.isProblem }) {
+                IconButton(onClick = { filterProblemSource = !filterProblemSource }) {
+                    Icon(
+                        Icons.Outlined.CloudOff,
+                        contentDescription = stringResource(KMR.strings.action_filter_problem_sources),
+                        tint = MaterialTheme.colorScheme.error
+                            .takeIf { filterProblemSource } ?: LocalContentColor.current,
+                    )
+                }
             }
             // KMK <--
             IconButton(onClick = onToggleSortingMode) {
@@ -192,11 +215,13 @@ private fun MigrateSourceList(
                     items = list
                         // KMK -->
                         .filter {
-                            !filterObsoleteSource ||
-                                (
-                                    it.first.installedExtension?.isObsolete != false &&
-                                        (!isHentaiEnabled || it.first.id !in eHentaiSourceIds)
-                                    )
+                            val isObsolete = it.first.installedExtension?.isObsolete != false &&
+                                (!isHentaiEnabled || it.first.id !in eHentaiSourceIds)
+                            val isProblem = state.health[it.first.id].isProblem
+                            // Active filters show sources matching any of them
+                            (!filterObsoleteSource && !filterProblemSource) ||
+                                (filterObsoleteSource && isObsolete) ||
+                                (filterProblemSource && isProblem)
                         },
                     // KMK <--
                     key = { (source, _) -> "migrate-${source.id}" },
@@ -211,6 +236,10 @@ private fun MigrateSourceList(
                         count = count,
                         onClickItem = { onClickItem(source) },
                         onLongClickItem = { onLongClickItem(source) },
+                        // KMK -->
+                        health = state.healthOf(source.id),
+                        onClickHealth = { onClickHealth(source) },
+                        // KMK <--
                     )
                 }
             }
@@ -242,6 +271,10 @@ private fun MigrateSourceItem(
     count: Long,
     onClickItem: () -> Unit,
     onLongClickItem: () -> Unit,
+    // KMK -->
+    health: SourceHealth?,
+    onClickHealth: () -> Unit,
+    // KMK <--
     modifier: Modifier = Modifier,
 ) {
     BaseSourceItem(
@@ -252,6 +285,9 @@ private fun MigrateSourceItem(
         onLongClickItem = onLongClickItem,
         icon = { SourceIcon(source = source) },
         action = {
+            // KMK -->
+            SourceHealthIndicator(health = health, onClick = onClickHealth)
+            // KMK <--
             BadgeGroup {
                 Badge(text = "$count")
             }
@@ -303,8 +339,57 @@ private fun MigrateSourceItem(
                         )
                         // KMK <--
                     }
+                    // KMK -->
+                    sourceHealthMessage(health)?.let { message ->
+                        Text(
+                            modifier = Modifier.secondaryItemAlpha(),
+                            text = message,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    // KMK <--
                 }
             }
         },
     )
 }
+
+// KMK -->
+@Composable
+private fun SourceHealthIndicator(health: SourceHealth?, onClick: () -> Unit) {
+    when (health) {
+        null -> Unit
+        SourceHealth.Checking -> CircularProgressIndicator(
+            modifier = Modifier
+                .padding(horizontal = MaterialTheme.padding.small)
+                .size(18.dp),
+            strokeWidth = 2.dp,
+        )
+        else -> IconButton(onClick = onClick) {
+            val (icon, tint) = when (health) {
+                SourceHealth.Ok -> Icons.Outlined.CheckCircle to MaterialTheme.colorScheme.primary
+                is SourceHealth.Blocked -> Icons.Outlined.GppMaybe to MaterialTheme.colorScheme.error
+                is SourceHealth.Down -> Icons.Outlined.CloudOff to MaterialTheme.colorScheme.error
+                is SourceHealth.Broken -> Icons.Outlined.ErrorOutline to MaterialTheme.colorScheme.error
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = stringResource(MR.strings.action_open_in_web_view),
+                tint = tint,
+            )
+        }
+    }
+}
+
+@Composable
+private fun sourceHealthMessage(health: SourceHealth?): String? = when (health) {
+    null, SourceHealth.Checking, SourceHealth.Ok -> null
+    is SourceHealth.Blocked -> stringResource(KMR.strings.source_health_blocked, health.message)
+    is SourceHealth.Down -> stringResource(KMR.strings.source_health_down, health.message)
+    is SourceHealth.Broken -> health.message?.let { stringResource(KMR.strings.source_health_broken, it) }
+        ?: stringResource(KMR.strings.source_health_no_entries)
+}
+// KMK <--

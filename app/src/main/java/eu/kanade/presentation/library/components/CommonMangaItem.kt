@@ -2,6 +2,9 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -21,13 +24,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,12 +42,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.MangaCoverHide
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
@@ -49,6 +66,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
+import kotlin.math.roundToInt
 import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
 
 object CommonMangaItemDefaults {
@@ -372,8 +390,95 @@ private fun GridItemTitle(
     modifier: Modifier = Modifier,
     maxLines: Int = 2,
 ) {
+    // KMK -->
+    // Long-press peeks at the full title. Only consumes the press when the long press
+    // actually fires, so quick taps still reach the card's own click handler.
+    var showPeek by remember { mutableStateOf(false) }
+    var anchorBounds by remember { mutableStateOf(IntRect.Zero) }
+    Box(
+        modifier = modifier
+            .onGloballyPositioned {
+                anchorBounds = with(it.boundsInWindow()) {
+                    IntRect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (awaitLongPressOrCancellation(down.id) != null) {
+                        down.consume()
+                        showPeek = true
+                    }
+                }
+            },
+    ) {
+        TitleText(title, style, minLines, maxLines)
+        if (showPeek) {
+            TitlePeekPopup(
+                title = title,
+                anchorBounds = anchorBounds,
+                onDismiss = { showPeek = false },
+            )
+        }
+    }
+    // KMK <--
+}
+
+// KMK -->
+/** Small popup above the title showing its untruncated text. */
+@Composable
+private fun TitlePeekPopup(
+    title: String,
+    anchorBounds: IntRect,
+    onDismiss: () -> Unit,
+) {
+    Popup(
+        popupPositionProvider = remember {
+            object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect,
+                    windowSize: IntSize,
+                    layoutDirection: LayoutDirection,
+                    popupContentSize: IntSize,
+                ): IntOffset {
+                    val x = (anchorBounds.center.x - popupContentSize.width / 2)
+                        .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                    val y = (anchorBounds.top - popupContentSize.height - PeekPopupMargin)
+                        .coerceAtLeast(0)
+                    return IntOffset(x, y)
+                }
+            }
+        },
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = false),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shape = RoundedCornerShape(PeekPopupCornerRadius),
+            tonalElevation = 3.dp,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(
+                    horizontal = PeekPopupPadding,
+                    vertical = PeekPopupPadding / 2,
+                ),
+            )
+        }
+    }
+}
+
+private val PeekPopupMargin = 8
+private val PeekPopupPadding = 12.dp
+private val PeekPopupCornerRadius = 8.dp
+// KMK <--
+
+// KMK -->
+@Composable
+private fun TitleText(title: String, style: TextStyle, minLines: Int, maxLines: Int) {
     Text(
-        modifier = modifier,
         text = title,
         fontSize = 12.sp,
         lineHeight = 18.sp,
@@ -383,6 +488,7 @@ private fun GridItemTitle(
         style = style,
     )
 }
+// KMK <--
 
 /**
  * Wrapper for grid items to handle selection state, click and long click.

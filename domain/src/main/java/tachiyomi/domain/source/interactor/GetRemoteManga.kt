@@ -8,11 +8,18 @@ class GetRemoteManga(
     private val repository: SourceRepository,
 ) {
 
-    operator fun invoke(sourceId: Long, query: String, filterList: FilterList): SourcePagingSource {
+    operator fun invoke(
+        sourceId: Long,
+        query: String,
+        filterList: FilterList,
+        // KMK -->
+        rankByTitle: Boolean = false,
+        // KMK <--
+    ): SourcePagingSource {
         return when (query) {
             QUERY_POPULAR -> repository.getPopular(sourceId)
             QUERY_LATEST -> repository.getLatest(sourceId)
-            else -> repository.search(sourceId, query, filterList)
+            else -> repository.search(sourceId, query, filterList, /* KMK --> */ rankByTitle /* KMK <-- */)
         }
     }
 

@@ -76,6 +76,9 @@ class SourceRepositoryImpl(
         sourceId: Long,
         query: String,
         filterList: FilterList,
+        // KMK -->
+        rankByTitle: Boolean,
+        // KMK <--
     ): SourcePagingSource {
         val source = sourceManager.getOrStub(sourceId)
         // SY -->
@@ -83,7 +86,7 @@ class SourceRepositoryImpl(
             return EHentaiSearchPagingSource(source, query, filterList)
         }
         // SY <--
-        return SourceSearchPagingSource(source, query, filterList)
+        return SourceSearchPagingSource(source, query, filterList, /* KMK --> */ rankByTitle /* KMK <-- */)
     }
 
     override fun getPopular(sourceId: Long): SourcePagingSource {

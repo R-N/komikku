@@ -35,6 +35,6 @@ class KMKDomainModule : InjektModule {
         addSingletonFactory<LibraryUpdateErrorRepository> { LibraryUpdateErrorRepositoryImpl(get()) }
         addFactory { GetLibraryUpdateErrors(get()) }
         addFactory { DeleteLibraryUpdateErrors(get()) }
-        addFactory { InsertLibraryUpdateErrors(get()) }
+        addFactory { InsertLibraryUpdateErrors(get(), get()) }
     }
 }

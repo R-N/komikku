@@ -344,6 +344,9 @@ class LibraryScreenModel(
                 // SY -->
                 prefs.filterLewd,
                 // SY <--
+                // KMK -->
+                prefs.filterStale.takeIf { prefs.staleThreshold > 0 } ?: TriState.DISABLED,
+                // KMK <--
                 *trackFilters.values.toTypedArray(),
             )
                 .fastAny { it != TriState.DISABLED } ||
@@ -451,6 +454,9 @@ class LibraryScreenModel(
         // SY -->
         val filterLewd = preferences.filterLewd
         // SY <--
+        // KMK -->
+        val filterStale = preferences.filterStale.takeIf { preferences.staleThreshold > 0 } ?: TriState.DISABLED
+        // KMK <--
 
         val filterFnDownloaded: suspend (LibraryItem) -> Boolean = {
             applyFilter(filterDownloaded) {
@@ -498,6 +504,11 @@ class LibraryScreenModel(
             applyFilter(filterLewd) { it.libraryManga.manga.isLewd() }
         }
         // SY <--
+        // KMK -->
+        val filterFnStale: (LibraryItem) -> Boolean = {
+            applyFilter(filterStale) { it.isStale }
+        }
+        // KMK <--
 
         val filterFnTracking: (LibraryItem) -> Boolean = tracking@{ item ->
             if (isNotLoggedInAnyTrack || trackFiltersIsIgnored) return@tracking true
@@ -542,7 +553,8 @@ class LibraryScreenModel(
                 filterFnLewd(it) &&
                 // SY <--
                 // KMK -->
-                filterFnCategories(it)
+                filterFnCategories(it) &&
+                filterFnStale(it)
             // KMK <--
         }
     }
@@ -749,6 +761,8 @@ class LibraryScreenModel(
             libraryPreferences.sourceBadge().changes(),
             libraryPreferences.useLangIcon().changes(),
             libraryPreferences.filterCategories().changes(),
+            libraryPreferences.filterStale().changes(),
+            libraryPreferences.staleThreshold().changes(),
             // KMK <--
         ) {
             ItemPreferences(
@@ -771,6 +785,8 @@ class LibraryScreenModel(
                 sourceBadge = it[13] as Boolean,
                 useLangIcon = it[14] as Boolean,
                 filterCategories = it[15] as Boolean,
+                filterStale = it[16] as TriState,
+                staleThreshold = it[17] as Int,
             )
         }
     }
@@ -781,6 +797,9 @@ class LibraryScreenModel(
             getLibraryItemPreferencesFlow(),
             downloadCache.changes,
         ) { libraryManga, preferences, _ ->
+            // KMK -->
+            val now = System.currentTimeMillis()
+            // KMK <--
             libraryManga.map { manga ->
                 // Display mode based on user preference: take it from global library setting or category
                 // KMK -->
@@ -830,6 +849,7 @@ class LibraryScreenModel(
                     } else {
                         null
                     },
+                    isStale = !manga.manga.isLocal() && manga.isStale(preferences.staleThreshold, now),
                     // KMK <--
                 )
             }
@@ -1685,6 +1705,8 @@ class LibraryScreenModel(
         // SY <--
         // KMK -->
         val filterCategories: Boolean,
+        val filterStale: TriState,
+        val staleThreshold: Int,
         // KMK <--
     )
 

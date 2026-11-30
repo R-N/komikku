@@ -21,10 +21,15 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
+import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.tachiyomi.ui.browse.migration.search.MigrateSearchScreenModel
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.components.Badge
+import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -39,6 +44,7 @@ fun GlobalSearchCardRow(
     onLongClick: (Manga) -> Unit,
     // KMK -->
     selection: List<Manga>,
+    chapterSummaries: Map<Long, MigrateSearchScreenModel.ChapterSummary> = emptyMap(),
     // KMK <--
 ) {
     if (titles.isEmpty()) {
@@ -60,6 +66,7 @@ fun GlobalSearchCardRow(
                 onLongClick = { onLongClick(title) },
                 // KMK -->
                 isSelected = selection.fastAny { selected -> selected.id == title.id },
+                chapterSummary = chapterSummaries[title.id],
                 // KMK <--
             )
         }
@@ -76,6 +83,7 @@ internal fun MangaItem(
     // KMK -->
     isSelected: Boolean = false,
     usePanoramaCover: Boolean? = null,
+    chapterSummary: MigrateSearchScreenModel.ChapterSummary? = null,
     // KMK <--
 ) {
     // KMK -->
@@ -96,6 +104,30 @@ internal fun MangaItem(
             coverBadgeStart = {
                 InLibraryBadge(enabled = isFavorite)
             },
+            // KMK -->
+            coverBadgeEnd = {
+                chapterSummary?.let { summary ->
+                    BadgeGroup {
+                        Badge(text = summary.latest?.let(::formatChapterNumber).orEmpty())
+                        if (summary.total > 0) {
+                            Badge(text = "${summary.total}")
+                        }
+                        if (summary.newChapters > 0) {
+                            Badge(
+                                text = stringResource(KMR.strings.migrationListScreen_newChaptersBadge, summary.newChapters),
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                        if (summary.lostChapters > 0) {
+                            Badge(
+                                text = stringResource(KMR.strings.migrationListScreen_lostChaptersBadge, summary.lostChapters),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            },
+            // KMK <--
             // KMK -->
             isSelected = isSelected,
             coverRatio = coverRatio,

@@ -71,6 +71,9 @@ fun MangaToolbar(
     backgroundAlphaProvider: () -> Float,
     // KMK -->
     onPaletteScreenClick: () -> Unit,
+    /** Whether this entry's downloads are protected from automatic deletion; `null` hides the action. */
+    keepDownloads: Boolean? = null,
+    onToggleKeepDownloads: () -> Unit = {},
     // KMK <--
     modifier: Modifier = Modifier,
 ) {
@@ -176,6 +179,22 @@ fun MangaToolbar(
                             ),
                         )
                     }
+                    // KMK -->
+                    if (keepDownloads != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(
+                                    if (keepDownloads) {
+                                        KMR.strings.action_allow_delete_downloads
+                                    } else {
+                                        KMR.strings.action_keep_downloads
+                                    },
+                                ),
+                                onClick = onToggleKeepDownloads,
+                            ),
+                        )
+                    }
+                    // KMK <--
                     if (onClickShare != null) {
                         add(
                             AppBar.OverflowAction(

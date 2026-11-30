@@ -13,6 +13,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourcePagingSource
+import tachiyomi.domain.source.service.TitleSimilarity
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -20,7 +21,14 @@ class SourceSearchPagingSource(
     source: Source,
     private val query: String,
     private val filters: FilterList,
+    // KMK -->
+    rankByTitle: Boolean = false,
+    // KMK <--
 ) : BaseSourcePagingSource(source) {
+    // KMK -->
+    override val rankQuery = query.takeIf { rankByTitle }
+    // KMK <--
+
     override suspend fun requestNextPage(currentPage: Int): MangasPage {
         return source.getSearchManga(currentPage, query.sanitize(), filters)
     }
@@ -44,6 +52,11 @@ abstract class BaseSourcePagingSource(
 ) : SourcePagingSource() {
 
     protected val seenManga = hashSetOf<String>()
+
+    // KMK -->
+    /** When set, results whose title matches it are moved to the top of each page. */
+    protected open val rankQuery: String? = null
+    // KMK <--
 
     abstract suspend fun requestNextPage(currentPage: Int): MangasPage
 
@@ -89,6 +102,7 @@ abstract class BaseSourcePagingSource(
             .filter { seenManga.add(it.first.url) }
             // KMK -->
             .let { pairs -> networkToLocalManga(pairs.map { it.first }).zip(pairs.map { it.second }) }
+            .let { pairs -> rankQuery?.let { query -> TitleSimilarity.rerank(query, pairs) { it.first.title } } ?: pairs }
         // KMK <--
         // SY <--
 

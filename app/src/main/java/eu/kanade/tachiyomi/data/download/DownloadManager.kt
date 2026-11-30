@@ -497,6 +497,16 @@ class DownloadManager(
         // KMK <--
     ): List<Chapter> {
         // KMK -->
+        val chapters = if (ignoreCategoryExclusion) {
+            chapters
+        } else {
+            // Automatic deletion never touches entries/chapters marked to keep their downloads
+            if (manga.id.toString() in downloadPreferences.keepDownloadsManga().get()) return emptyList()
+            val keptChapters = downloadPreferences.keepDownloadsChapters().get()
+            chapters.filterNot { it.id.toString() in keptChapters }
+        }
+        // KMK <--
+        // KMK -->
         val filteredCategoryManga = if (ignoreCategoryExclusion) {
             chapters
         } else {

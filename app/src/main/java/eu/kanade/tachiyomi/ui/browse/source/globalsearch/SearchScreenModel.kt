@@ -9,6 +9,8 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.util.ioCoroutineScope
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.Filter
+import eu.kanade.tachiyomi.source.model.FilterList
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
@@ -31,6 +33,7 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.source.service.TitleSimilarity
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.Executors
@@ -110,6 +113,16 @@ abstract class SearchScreenModel(
             preferences.globalSearchPinnedState().set(SourceFilter.All)
         }
     }
+
+    /**
+     * Pre-fill results for [query]. The next [search] for the same query reuses them
+     * and only searches the sources without results.
+     */
+    protected fun seedResults(query: String, results: Map<Source, SearchItemResult>) {
+        lastQuery = query
+        lastSourceFilter = null
+        updateItems(results)
+    }
     // KMK <--
 
     private fun getSelectedSources(): List<Source> {
@@ -182,14 +195,31 @@ abstract class SearchScreenModel(
                     }
 
                     try {
+                        // KMK -->
+                        val structured = StructuredSearchQuery.parse(query)
+                        val titleQuery = structured.title
+                        val authorQuery = structured.author
+                        val defaultFilters = source.getFilterList()
+                        // Fall back to a plain query + client-side filtering when the source has no author filter.
+                        val authorFilter = authorQuery?.let { author -> findAuthorFilter(defaultFilters)?.also { it.state = author } }
+                        val clientAuthorFilter = if (authorFilter == null && titleQuery.isNotBlank()) authorQuery else null
+                        val effectiveQuery = titleQuery.ifBlank { authorQuery.orEmpty() }
+                        // KMK <--
+
                         val page = withContext(coroutineDispatcher) {
-                            source.getSearchManga(1, query.sanitize(), source.getFilterList())
+                            source.getSearchManga(1, effectiveQuery.sanitize(), defaultFilters)
                         }
 
                         val titles = page.mangas
                             .map { it.toDomainManga(source.id) }
                             .distinctBy { it.url }
                             .let { networkToLocalManga(it) }
+                            // KMK -->
+                            .let { clientAuthorFilter?.let { author -> filterByAuthor(it, author) } ?: it }
+                            .let {
+                                if (titleQuery.isNotBlank()) rankResults(titleQuery, it) else it
+                            }
+                        // KMK <--
 
                         if (isActive) {
                             updateItem(source, SearchItemResult.Success(titles))
@@ -204,6 +234,14 @@ abstract class SearchScreenModel(
                 .awaitAll()
         }
     }
+
+    // KMK -->
+    /** Orders a source's results for [query]: title matches first when enabled, otherwise the source's order. */
+    protected open fun rankResults(query: String, results: List<Manga>): List<Manga> {
+        if (!preferences.rankSearchResultsByTitle().get()) return results
+        return TitleSimilarity.rerank(query, results) { it.title }
+    }
+    // KMK <--
 
     private fun updateItems(items: Map<Source, SearchItemResult>) {
         mutableState.update {
@@ -249,6 +287,42 @@ abstract class SearchScreenModel(
         data class Migrate(val target: Manga, val current: Manga) : Dialog
     }
 }
+
+// KMK -->
+
+/** Filter names that denote the author/artist field across common source locales. */
+private val AUTHOR_FILTER_KEYWORDS = listOf("author", "artist", "autor", "auteur", "autore", "作者", "작가")
+
+/**
+ * Finds the first [Filter.Text] in [filters] (recursively into [Filter.Group] states) whose
+ * name contains an author-ish keyword, case-insensitive.
+ */
+private fun findAuthorFilter(filters: FilterList): Filter.Text? {
+    for (filter in filters) {
+        when (filter) {
+            is Filter.Text -> if (AUTHOR_FILTER_KEYWORDS.any { filter.name.contains(it, ignoreCase = true) }) return filter
+            is Filter.Group<*> -> findAuthorFilter(FilterList(filter.state.filterIsInstance<Filter<*>>()))?.let { return it }
+            else -> Unit
+        }
+    }
+    return null
+}
+
+/**
+ * Keeps results whose author or artist contains [author], ignoring case and spaces;
+ * results with unknown author/artist are kept.
+ */
+private fun filterByAuthor(results: List<Manga>, author: String): List<Manga> {
+    val needle = author.replace(" ", "").lowercase()
+    return results.filter { manga ->
+        val authorValue = manga.author
+        val artistValue = manga.artist
+        if (authorValue.isNullOrBlank() && artistValue.isNullOrBlank()) return@filter true
+        authorValue.orEmpty().replace(" ", "").lowercase().contains(needle) ||
+            artistValue.orEmpty().replace(" ", "").lowercase().contains(needle)
+    }
+}
+// KMK <--
 
 enum class SourceFilter {
     All,

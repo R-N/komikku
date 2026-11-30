@@ -112,7 +112,12 @@ class MigrationListScreen(
                 navigator.push(MangaScreen(it.id, true))
             },
             onSearchManually = { migrationItem ->
-                navigator push MigrateSearchScreen(migrationItem.manga.id)
+                navigator push MigrateSearchScreen(
+                    migrationItem.manga.id,
+                    // KMK -->
+                    cachedResults = migrationItem.cachedResults.toMap(),
+                    // KMK <--
+                )
             },
             onSkip = { screenModel.removeManga(it) },
             onMigrate = { screenModel.migrateNow(mangaId = it, replace = true) },

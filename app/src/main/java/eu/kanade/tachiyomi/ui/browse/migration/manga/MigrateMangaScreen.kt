@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.browse.migration.manga
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,11 +19,17 @@ import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.HourglassDisabled
+import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
 import androidx.compose.material.icons.outlined.VerticalAlignTop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
@@ -38,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -51,6 +60,7 @@ import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -62,9 +72,11 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.secondaryItemAlpha
 import tachiyomi.presentation.core.util.selectedBackground
 import kotlin.time.Duration.Companion.seconds
 
@@ -121,6 +133,14 @@ data class MigrateMangaScreen(
                     onClickUnselectAll = screenModel::clearSelection,
                     onClickSelectAll = screenModel::toggleAllSelection,
                     onClickInvertSelection = screenModel::invertSelection,
+                    staleEnabled = state.staleEnabled,
+                    staleOnly = state.staleOnly,
+                    onToggleStaleOnly = screenModel::toggleStaleOnly,
+                    hasFailedUpdates = state.hasFailedUpdates,
+                    failedOnly = state.failedOnly,
+                    onToggleFailedOnly = screenModel::toggleFailedOnly,
+                    isChecking = state.checking.isNotEmpty(),
+                    onCheckEntries = { screenModel.checkEntries(context) },
                     // KMK <--
                     scrollBehavior = scrollBehavior,
                 )
@@ -213,6 +233,9 @@ data class MigrateMangaScreen(
                     // KMK -->
                     onLongClick = { onMangaSelected(manga, !isSelected, true) },
                     modifier = Modifier.animateItemFastScroll(),
+                    isStale = manga.id in state.staleIds,
+                    failedUpdate = state.failedUpdates[manga.id],
+                    isChecking = manga.id in state.checking,
                     // KMK <--
                 )
             }
@@ -229,6 +252,11 @@ data class MigrateMangaScreen(
         onLongClick: () -> Unit,
         // KMK <--
         modifier: Modifier = Modifier,
+        // KMK -->
+        isStale: Boolean = false,
+        failedUpdate: String? = null,
+        isChecking: Boolean = false,
+        // KMK <--
     ) {
         BaseMangaListItem(
             modifier = modifier.selectedBackground(isSelected),
@@ -237,6 +265,39 @@ data class MigrateMangaScreen(
             onClickCover = { onClickCover(manga) },
             // KMK -->
             onLongClick = onLongClick,
+            actions = {
+                if (isChecking) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            },
+            content = {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = MaterialTheme.padding.medium),
+                ) {
+                    Text(
+                        text = manga.title,
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    val label = listOfNotNull(
+                        stringResource(KMR.strings.action_filter_stale).takeIf { isStale },
+                        failedUpdate?.let { stringResource(KMR.strings.failed_update_label, it) },
+                    ).joinToString(" • ")
+                    if (label.isNotEmpty()) {
+                        Text(
+                            text = label,
+                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.secondaryItemAlpha(),
+                        )
+                    }
+                }
+            },
             // KMK <--
         )
     }
@@ -251,29 +312,59 @@ data class MigrateMangaScreen(
         onClickUnselectAll: () -> Unit,
         onClickSelectAll: () -> Unit,
         onClickInvertSelection: () -> Unit,
+        staleEnabled: Boolean,
+        staleOnly: Boolean,
+        onToggleStaleOnly: () -> Unit,
+        hasFailedUpdates: Boolean,
+        failedOnly: Boolean,
+        onToggleFailedOnly: () -> Unit,
+        isChecking: Boolean,
+        onCheckEntries: () -> Unit,
         scrollBehavior: TopAppBarScrollBehavior,
     ) {
         AppBar(
             title = title,
             navigateUp = navigateUp,
             actions = {
-                if (itemCnt > 0) {
-                    AppBarActions(
-                        persistentListOf(
-                            AppBar.Action(
-                                title = stringResource(MR.strings.action_select_all),
-                                icon = Icons.Outlined.SelectAll,
-                                onClick = onClickSelectAll,
+                AppBarActions(
+                    listOfNotNull(
+                        AppBar.Action(
+                            title = stringResource(KMR.strings.action_filter_stale),
+                            icon = Icons.Outlined.HourglassDisabled,
+                            iconTint = MaterialTheme.colorScheme.error.takeIf { staleOnly },
+                            onClick = onToggleStaleOnly,
+                        ).takeIf { staleEnabled },
+                        AppBar.Action(
+                            title = stringResource(KMR.strings.action_filter_failed_updates),
+                            icon = Icons.Outlined.SyncProblem,
+                            iconTint = MaterialTheme.colorScheme.error.takeIf { failedOnly },
+                            onClick = onToggleFailedOnly,
+                        ).takeIf { hasFailedUpdates },
+                        AppBar.Action(
+                            title = stringResource(
+                                if (isChecking) KMR.strings.action_stop_check_entries else KMR.strings.action_check_entries,
                             ),
-                        ),
-                    )
-                }
+                            icon = if (isChecking) Icons.Outlined.Stop else Icons.Outlined.NetworkCheck,
+                            onClick = onCheckEntries,
+                        ).takeIf { itemCnt > 0 || isChecking },
+                        AppBar.Action(
+                            title = stringResource(MR.strings.action_select_all),
+                            icon = Icons.Outlined.SelectAll,
+                            onClick = onClickSelectAll,
+                        ).takeIf { itemCnt > 0 },
+                    ).toImmutableList(),
+                )
             },
             actionModeCounter = selectedCount,
             onCancelActionMode = onClickUnselectAll,
             actionModeActions = {
                 AppBarActions(
                     persistentListOf(
+                        AppBar.Action(
+                            title = stringResource(KMR.strings.action_check_entries),
+                            icon = Icons.Outlined.NetworkCheck,
+                            onClick = onCheckEntries,
+                        ),
                         AppBar.Action(
                             title = stringResource(MR.strings.action_select_all),
                             icon = Icons.Outlined.SelectAll,

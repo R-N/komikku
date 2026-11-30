@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.HourglassDisabled
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -40,6 +41,19 @@ internal fun UnreadBadge(count: Long) {
         Badge(text = "$count")
     }
 }
+
+// KMK -->
+@Composable
+internal fun StaleBadge(isStale: Boolean) {
+    if (isStale) {
+        Badge(
+            imageVector = Icons.Outlined.HourglassDisabled,
+            color = MaterialTheme.colorScheme.error,
+            iconColor = MaterialTheme.colorScheme.onError,
+        )
+    }
+}
+// KMK <--
 
 @Composable
 internal fun LanguageBadge(

@@ -187,6 +187,44 @@
     <string name="current_">Current: %1$s</string>
     <string name="migrationConfigScreen_smartSearchSingleEntryTitle">Use smart search</string>
     <string name="migrationConfigScreen_smartSearchSingleEntrySubtitle">If enabled, automatically picks the best match result. Otherwise, shows all search results for manual selection.</string>
+    <string name="migrationConfigScreen_latestChapterTitle">Hide matches by latest chapter</string>
+    <string name="migrationConfigScreen_latestChapter_showAll">Show all</string>
+    <string name="migrationConfigScreen_latestChapter_hideOlder">Hide if behind</string>
+    <string name="migrationConfigScreen_latestChapter_hideNotNewer">Hide if not newer</string>
+    <string name="migrationConfigScreen_matchModeTitle">Pick match by</string>
+    <string name="migrationConfigScreen_matchMode_sourcePriority">Source priority</string>
+    <string name="migrationConfigScreen_matchMode_mostChapters">Most chapters</string>
+    <string name="migrationConfigScreen_matchMode_highestChapter">Highest latest chapter</string>
+    <string name="migrationConfigScreen_matchMode_latestUpload">Latest upload</string>
+    <string name="migrationConfigScreen_cachedResultsTitle">Search results kept per source</string>
+    <string name="migrationConfigScreen_cachedResultsSubtitle">Keeps the top matches of each searched source so manual search shows them without searching again</string>
+    <string name="action_check_source_health">Check sources health</string>
+    <string name="source_health_blocked">Blocked: %1$s</string>
+    <string name="source_health_down">Unreachable: %1$s</string>
+    <string name="source_health_broken">Source error: %1$s</string>
+    <string name="source_health_no_entries">Source error: no entries returned</string>
+    <string name="action_filter_problem_sources">Blocked or unreachable sources</string>
+    <string name="action_check_entries">Check entries</string>
+    <string name="action_stop_check_entries">Stop checking entries</string>
+    <string name="action_filter_failed_updates">Failed updates</string>
+    <string name="failed_update_label">Update failed: %1$s</string>
+    <!-- KMK: migration list badges -->
+    <string name="migrationListScreen_newChaptersBadge">+%1$d</string>
+    <string name="migrationListScreen_lostChaptersBadge">-%1$d</string>
+    <string name="migrationListScreen_lowConfidenceLabel">Uncertain match, check before migrating</string>
+    <!-- Search ranking -->
+    <string name="pref_rank_search_results_by_title">Show title matches first</string>
+    <string name="pref_rank_search_results_by_title_summary">Search results whose title closely matches the query are moved to the top, tolerating accents, punctuation, romaji spelling and word order. Other results keep the source\'s order</string>
+    <!-- Stale entries -->
+    <string name="action_filter_stale">Stale</string>
+    <string name="pref_stale_threshold">Mark stale entries</string>
+    <string name="pref_stale_threshold_entry">After %1$dx the usual update interval</string>
+    <string name="pref_stale_threshold_summary">%s\nOngoing entries without a new chapter for that long are marked stale</string>
+    <!-- Keep downloads -->
+    <string name="action_keep_downloads">Never delete downloads</string>
+    <string name="action_allow_delete_downloads">Allow deleting downloads</string>
+    <string name="action_keep_downloaded">Never delete</string>
+    <string name="action_allow_delete_downloaded">Allow delete</string>
     <!-- Misc -->
     <string name="job_failed_schedule_update_check">Failed to schedule automatic library update: %s</string>
     <string name="job_failed_schedule_backup_check">Failed to schedule automatic backup: %s</string>
@@ -238,4 +276,9 @@
     <string name="pref_discord_show_download_button_summary">Displays a button to download the app</string>
     <string name="pref_discord_show_discord_button">Show Discord Button</string>
     <string name="pref_discord_show_discord_button_summary">Displays a button to join the Discord server</string>
+    <!-- KMK: Advanced search -->
+    <string name="action_advanced_search">Advanced search</string>
+    <string name="advanced_search_title_field">Title</string>
+    <string name="advanced_search_author_field">Author</string>
+    <string name="advanced_search_hint">You can also type author:Name in the search box</string>
 </resources>

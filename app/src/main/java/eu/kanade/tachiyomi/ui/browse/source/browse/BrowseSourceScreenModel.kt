@@ -215,6 +215,10 @@ open class BrowseSourceScreenModel(
     }
     // KMK <--
 
+    // KMK -->
+    private val rankSearchResultsByTitle = sourcePreferences.rankSearchResultsByTitle().get()
+    // KMK <--
+
     /**
      * Flow of Pager flow tied to [State.listing]
      */
@@ -440,7 +444,14 @@ open class BrowseSourceScreenModel(
 
     // SY -->
     open fun createSourcePagingSource(query: String, filters: FilterList): SourcePagingSource {
-        return getRemoteManga(sourceId, query, filters)
+        return getRemoteManga(
+            sourceId,
+            query,
+            filters,
+            // KMK -->
+            rankByTitle = rankSearchResultsByTitle,
+            // KMK <--
+        )
     }
     // SY <--
 

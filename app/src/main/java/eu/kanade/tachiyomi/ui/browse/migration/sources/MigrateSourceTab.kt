@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.browse.migration.sources
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,8 +15,10 @@ import eu.kanade.presentation.browse.MigrateSourceScreen
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.tachiyomi.ui.browse.migration.manga.MigrateMangaScreen
+import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
@@ -28,6 +31,13 @@ fun Screen.migrateSourceTab(): TabContent {
     return TabContent(
         titleRes = MR.strings.label_migration,
         actions = persistentListOf(
+            // KMK -->
+            AppBar.Action(
+                title = stringResource(KMR.strings.action_check_source_health),
+                icon = Icons.Outlined.NetworkCheck,
+                onClick = screenModel::checkHealth,
+            ),
+            // KMK <--
             AppBar.Action(
                 title = stringResource(MR.strings.migration_help_guide),
                 icon = Icons.AutoMirrored.Outlined.HelpOutline,
@@ -47,6 +57,11 @@ fun Screen.migrateSourceTab(): TabContent {
                 onToggleSortingMode = screenModel::toggleSortingMode,
                 // KMK -->
                 onChangeSearchQuery = screenModel::search,
+                onClickHealth = { source ->
+                    screenModel.getHttpSource(source.id)?.let {
+                        navigator.push(WebViewScreen(url = it.getHomeUrl(), initialTitle = it.name, sourceId = it.id))
+                    }
+                },
                 // KMK <--
             )
         },

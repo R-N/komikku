@@ -26,10 +26,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
+import mihon.domain.migration.models.MigrationLatestChapterFilter
+import mihon.domain.migration.models.MigrationMatchMode
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import mihon.feature.migration.list.models.MigratingManga
 import mihon.feature.migration.list.models.MigratingManga.SearchResult
+import mihon.feature.migration.list.search.BaseSmartSearchEngine
 import mihon.feature.migration.list.search.SmartSourceSearchEngine
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
@@ -39,6 +42,8 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.source.service.TitleSimilarity
+import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -55,6 +60,9 @@ class MigrationListScreenModel(
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     private val migrateManga: MigrateMangaUseCase = Injekt.get(),
     private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get(),
+    // KMK -->
+    private val getTracks: GetTracks = Injekt.get(),
+    // KMK <--
 ) : StateScreenModel<MigrationListScreenModel.State>(State()) {
 
     private val smartSearchEngine = SmartSourceSearchEngine(extraSearchQuery)
@@ -67,9 +75,10 @@ class MigrationListScreenModel(
         inline get() = state.value.items
 
     private var hideUnmatched = preferences.migrationHideUnmatched().get()
-    private var hideWithoutUpdates = preferences.migrationHideWithoutUpdates().get()
     // KMK -->
-    private var prioritizeByChapters = preferences.migrationPrioritizeByChapters().get()
+    private var latestChapterFilter = preferences.migrationLatestChapterFilter().get()
+    private var matchMode = preferences.migrationMatchMode().get()
+    private var cachedResultsPerSource = preferences.migrationCachedResultsPerSource().get()
     private var deepSearchMode = preferences.migrationDeepSearchMode().get()
     // KMK <--
 
@@ -89,6 +98,9 @@ class MigrationListScreenModel(
                             manga = manga,
                             chapterCount = chapterInfo.chapterCount,
                             latestChapter = chapterInfo.latestChapter,
+                            // KMK -->
+                            oldChapterNumbers = chapterInfo.chapterNumbers,
+                            // KMK <--
                             source = sourceManager.getOrStub(manga.source).getNameForMangaInfo(
                                 // KMK -->
                                 if (manga.source == MERGED_SOURCE_ID) {
@@ -120,19 +132,36 @@ class MigrationListScreenModel(
         ChapterInfo(
             latestChapter = chapters.maxOfOrNull { it.chapterNumber },
             chapterCount = chapters.size,
+            // KMK -->
+            latestUpload = chapters.maxOfOrNull { it.dateUpload } ?: 0L,
+            chapterNumbers = chapters.mapTo(mutableSetOf()) { it.chapterNumber },
+            // KMK <--
         )
     }
 
-    private suspend fun Manga.toSuccessSearchResult(): SearchResult.Success {
-        val chapterInfo = getChapterInfo(id)
-        val source = sourceManager.getOrStub(source).getNameForMangaInfo()
+    // KMK -->
+    /** Builds the row shown in the migration list, including what migration would add or remove. */
+    private suspend fun buildSuccess(migrating: MigratingManga, match: SourceMatch): SearchResult.Success {
+        return match.toSuccessSearchResult(migrating.oldChapterNumbers)
+    }
+    // KMK <--
+
+    // KMK -->
+    private suspend fun SourceMatch.toSuccessSearchResult(oldChapterNumbers: Set<Double>): SearchResult.Success {
+        val source = sourceManager.getOrStub(manga.source).getNameForMangaInfo()
         return SearchResult.Success(
-            manga = this,
-            chapterCount = chapterInfo.chapterCount,
-            latestChapter = chapterInfo.latestChapter,
+            manga = manga,
+            chapterCount = info.chapterCount,
+            latestChapter = info.latestChapter,
             source = source,
+            // KMK -->
+            newChapters = info.chapterNumbers.count { it !in oldChapterNumbers },
+            lostChapters = oldChapterNumbers.count { it !in info.chapterNumbers },
+            confidence = confidence,
+            // KMK <--
         )
     }
+    // KMK <--
 
     private suspend fun runMigrations(mangas: List<MigratingManga>) {
         // SY -->
@@ -154,24 +183,48 @@ class MigrationListScreenModel(
 
             val result = try {
                 // KMK -->
+                val altTitles = getAltTitles(manga.manga)
                 manga.searchingJob = manga.migrationScope.async {
                     // KMK <--
-                    if (prioritizeByChapters) {
+                    // KMK -->
+                    if (matchMode != MigrationMatchMode.SOURCE_PRIORITY) {
+                        // KMK <--
                         val sourceSemaphore = Semaphore(5)
                         sources.map { source ->
                             async innerAsync@{
                                 sourceSemaphore.withPermit {
-                                    val result = searchSource(manga.manga, source, deepSearchMode)
-                                    if (result == null || result.second.chapterCount == 0) return@innerAsync null
+                                    val result = searchSource(/* KMK --> */ manga, altTitles /* KMK <-- */, source, deepSearchMode)
+                                    if (result == null || result.info.chapterCount == 0) return@innerAsync null
                                     result
                                 }
                             }
                         }
                             .mapNotNull { it.await() }
-                            .maxByOrNull { it.second.latestChapter ?: 0.0 }
+                            // KMK -->
+                            // Chapter criteria only compare equally relevant matches,
+                            // so a longer spin-off never beats the exact title
+                            .let { matches ->
+                                if (matches.isEmpty()) {
+                                    return@let matches
+                                }
+                                // Chapter criteria only compare equally relevant matches,
+                                // so a longer spin-off never beats the exact title
+                                val topScore = matches.maxOf { it.score }
+                                matches.filter { topScore - it.score <= relevanceBand }
+                            }
+                            .maxByOrNull { match ->
+                                when (matchMode) {
+                                    MigrationMatchMode.MOST_CHAPTERS -> match.info.chapterCount.toDouble()
+                                    MigrationMatchMode.LATEST_UPLOAD -> match.info.latestUpload.toDouble()
+                                    MigrationMatchMode.HIGHEST_CHAPTER,
+                                    MigrationMatchMode.SOURCE_PRIORITY,
+                                    -> match.info.latestChapter ?: 0.0
+                                }
+                            }
+                        // KMK <--
                     } else {
                         sources.forEach { source ->
-                            val result = searchSource(manga.manga, source, deepSearchMode)
+                            val result = searchSource(/* KMK --> */ manga, altTitles /* KMK <-- */, source, deepSearchMode)
                             if (result != null) return@async result
                         }
                         null
@@ -184,23 +237,32 @@ class MigrationListScreenModel(
                 continue
             }
 
-            if (result != null && result.first.thumbnailUrl == null) {
+            if (result != null && result.manga.thumbnailUrl == null) {
                 try {
-                    updateMangaFromRemote(result.first, fetchDetails = true, manualFetch = true).getOrThrow().manga
+                    updateMangaFromRemote(result.manga, fetchDetails = true, manualFetch = true).getOrThrow().manga
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                 }
             }
 
-            manga.searchResult.value = result?.first?.toSuccessSearchResult() ?: SearchResult.NotFound
+            manga.searchResult.value = result?.let { buildSuccess(manga, it) } ?: SearchResult.NotFound
 
             if (result == null && hideUnmatched) {
                 removeManga(manga)
             }
             if (result != null &&
-                hideWithoutUpdates &&
-                (result.second.latestChapter ?: 0.0) <= (manga.latestChapter ?: 0.0)
+                // KMK -->
+                latestChapterFilter != MigrationLatestChapterFilter.SHOW_ALL &&
+                (result.info.latestChapter ?: 0.0).let { newLatest ->
+                    val oldLatest = manga.latestChapter ?: 0.0
+                    if (latestChapterFilter == MigrationLatestChapterFilter.HIDE_OLDER) {
+                        newLatest < oldLatest
+                    } else {
+                        newLatest <= oldLatest
+                    }
+                }
+                // KMK <--
             ) {
                 removeManga(manga)
             }
@@ -209,21 +271,43 @@ class MigrationListScreenModel(
         }
     }
 
+    // KMK -->
+    /** Other known titles of [manga], searched when its title finds no close match. */
+    private suspend fun getAltTitles(manga: Manga): List<String> {
+        return (listOf(manga.ogTitle) + getTracks.await(manga.id).map { it.title })
+            .filter { it.isNotBlank() && it != manga.title }
+            .distinct()
+    }
+    // KMK <--
+
     private suspend fun searchSource(
-        manga: Manga,
+        // KMK -->
+        migratingManga: MigratingManga,
+        altTitles: List<String>,
+        // KMK <--
         source: Source,
         deepSearchMode: Boolean,
-    ): Pair<Manga, ChapterInfo>? {
+    ): SourceMatch? {
+        // KMK -->
+        val manga = migratingManga.manga
+        val cacheSize = cachedResultsPerSource
+        // KMK <--
         return try {
-            val searchResult = if (deepSearchMode) {
-                smartSearchEngine.deepSearch(source, manga.title)
-            } else {
-                smartSearchEngine.regularSearch(source, manga.title)
+            // KMK -->
+            val rankedResults = smartSearchEngine.searchRanked(source, manga.title, deepSearchMode, altTitles)
+                // The entry being migrated may be found in its own source: skip it, not the whole source
+                .filterNot { it.entry.url == manga.url && source.id == manga.source }
+            // A lone weak result is the source's own pick, but not a match worth migrating to
+            val eligibleResults = rankedResults.filter {
+                it.distance >= TitleSimilarity.RELEVANT_THRESHOLD ||
+                    (rankedResults.size == 1 && it.distance >= BaseSmartSearchEngine.MIN_ELIGIBLE_THRESHOLD)
             }
+            val searchResult = eligibleResults.firstOrNull()
+            // KMK <--
 
-            if (searchResult == null || (searchResult.url == manga.url && source.id == manga.source)) return null
+            if (searchResult == null) return null
 
-            val localManga = networkToLocalManga(searchResult)
+            val localManga = /* KMK --> */ networkToLocalManga(searchResult.entry) /* KMK <-- */
             try {
                 updateMangaFromRemote(
                     manga = localManga,
@@ -235,7 +319,34 @@ class MigrationListScreenModel(
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
             }
-            localManga to getChapterInfo(localManga.id)
+
+            // KMK -->
+            // Author evidence: fetched details often know the author where search results did not
+            val authorFactor = TitleSimilarity.authorFactor(manga.author, localManga.author)
+            val confidence = when {
+                authorFactor < 1.0 -> MatchConfidence.LOW
+                searchResult.distance < TitleSimilarity.CONFIDENT_THRESHOLD -> MatchConfidence.LOW
+                rankedResults.getOrNull(1)?.let { searchResult.distance - it.distance <= runnerUpGap } == true ->
+                    MatchConfidence.MEDIUM
+                else -> MatchConfidence.HIGH
+            }
+
+            if (cacheSize > 0 && rankedResults.isNotEmpty()) {
+                // Author evidence can reorder the kept results
+                val kept = rankedResults.take(cacheSize)
+                    .map { it to TitleSimilarity.authorFactor(manga.author, it.entry.author) }
+                    .sortedByDescending { (entry, factor) -> entry.distance * factor }
+                    .map { (entry, _) -> entry.entry }
+                migratingManga.cachedResults[source.id] = networkToLocalManga(kept)
+            }
+
+            SourceMatch(
+                manga = localManga,
+                info = getChapterInfo(localManga.id),
+                score = searchResult.distance * authorFactor,
+                confidence = confidence,
+            )
+            // KMK <--
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -292,7 +403,14 @@ class MigrationListScreenModel(
                 return@launchIO
             }
 
-            migratingManga.searchResult.value = result.toSuccessSearchResult()
+            // KMK -->
+            migratingManga.searchResult.value = SourceMatch(
+                manga = result,
+                info = getChapterInfo(result.id),
+                score = 1.0,
+                confidence = MatchConfidence.HIGH,
+            ).toSuccessSearchResult(migratingManga.oldChapterNumbers)
+            // KMK <--
             updateMigrationProgress()
         }
     }
@@ -432,8 +550,11 @@ class MigrationListScreenModel(
 
     fun updateOptions() {
         hideUnmatched = preferences.migrationHideUnmatched().get()
-        hideWithoutUpdates = preferences.migrationHideWithoutUpdates().get()
-        prioritizeByChapters = preferences.migrationPrioritizeByChapters().get()
+        // KMK -->
+        latestChapterFilter = preferences.migrationLatestChapterFilter().get()
+        matchMode = preferences.migrationMatchMode().get()
+        cachedResultsPerSource = preferences.migrationCachedResultsPerSource().get()
+        // KMK <--
         deepSearchMode = preferences.migrationDeepSearchMode().get()
     }
     // KMK <--
@@ -441,7 +562,41 @@ class MigrationListScreenModel(
     data class ChapterInfo(
         val latestChapter: Double?,
         val chapterCount: Int,
+        // KMK -->
+        val latestUpload: Long,
+        val chapterNumbers: Set<Double>,
+        // KMK <--
     )
+
+    // KMK -->
+    /** A candidate found on one source: its entry, chapter facts and how well the title matched. */
+    data class SourceMatch(
+        val manga: Manga,
+        val info: ChapterInfo,
+        val score: Double,
+        val confidence: MatchConfidence,
+    )
+
+    enum class MatchConfidence {
+        /** Good title match. */
+        HIGH,
+
+        /** Usable, but a close second candidate or a mediocre title score: worth checking. */
+        MEDIUM,
+
+        /** Different author, weak title score or a tie: check before migrating. */
+        LOW,
+    }
+
+    /**
+     * Matches scoring within this of the best score are compared by the chapter criteria.
+     * Outside it, a better scoring match always wins over a merely longer one.
+     */
+    private val relevanceBand = 0.1
+
+    /** A second candidate this close to the best one makes the pick [MatchConfidence.MEDIUM]. */
+    private val runnerUpGap = 0.05
+    // KMK <--
 
     sealed interface Dialog {
         data class Migrate(val copy: Boolean, val totalCount: Int, val skippedCount: Int) : Dialog

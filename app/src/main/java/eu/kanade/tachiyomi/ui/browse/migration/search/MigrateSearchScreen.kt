@@ -15,14 +15,22 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchScreenModel
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import mihon.feature.migration.dialog.MigrateMangaDialog
 import mihon.feature.migration.list.MigrationListScreen
+import tachiyomi.domain.manga.model.Manga
 
-class MigrateSearchScreen(private val mangaId: Long) : Screen() {
+class MigrateSearchScreen(
+    private val mangaId: Long,
+    // KMK -->
+    private val cachedResults: Map<Long, List<Manga>> = emptyMap(),
+    // KMK <--
+) : Screen() {
 
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
 
-        val screenModel = rememberScreenModel { MigrateSearchScreenModel(mangaId = mangaId) }
+        val screenModel = rememberScreenModel {
+            MigrateSearchScreenModel(mangaId = mangaId, /* KMK --> */ cachedResults = cachedResults /* KMK <-- */)
+        }
         val state by screenModel.state.collectAsState()
 
         // KMK -->
@@ -66,6 +74,7 @@ class MigrateSearchScreen(private val mangaId: Long) : Screen() {
             // KMK -->
             bulkFavoriteScreenModel = bulkFavoriteScreenModel,
             hasPinnedSources = screenModel.hasPinnedSources(),
+            chapterSummaries = screenModel.chapterSummaries.collectAsState().value,
             // KMK <--
         )
 

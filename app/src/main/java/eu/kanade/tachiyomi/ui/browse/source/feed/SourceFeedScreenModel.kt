@@ -59,6 +59,7 @@ import tachiyomi.domain.source.model.FeedSavedSearch
 import tachiyomi.domain.source.model.SavedSearch
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.source.service.TitleSimilarity
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.isLocal
@@ -203,6 +204,7 @@ open class SourceFeedScreenModel(
 
     // KMK -->
     private val hideInLibraryFeedItems = sourcePreferences.hideInLibraryFeedItems().get()
+    private val rankSearchResultsByTitle = sourcePreferences.rankSearchResultsByTitle().get()
     // KMK <--
 
     /**
@@ -234,6 +236,14 @@ open class SourceFeedScreenModel(
                             .let { networkToLocalManga(it) }
                             // KMK -->
                             .filter { !hideInLibraryFeedItems || !it.favorite }
+                            .let { results ->
+                                val query = (sourceFeed as? SourceFeedUI.SourceSavedSearch)?.savedSearch?.query
+                                if (query.isNullOrBlank() || !rankSearchResultsByTitle) {
+                                    results
+                                } else {
+                                    TitleSimilarity.rerank(query, results) { it.title }
+                                }
+                            }
                         // KMK <--
                     }
 

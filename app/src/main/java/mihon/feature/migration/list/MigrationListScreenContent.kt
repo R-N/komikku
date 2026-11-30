@@ -3,6 +3,9 @@ package mihon.feature.migration.list
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -45,10 +49,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.manga.components.MangaCover
@@ -61,6 +75,7 @@ import kotlinx.collections.immutable.persistentListOf
 import mihon.feature.migration.list.models.MigratingManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.Badge
 import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -69,6 +84,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.topSmallPaddingValues
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.plus
+import kotlin.math.roundToInt
 
 @Composable
 fun MigrationListScreenContent(
@@ -190,6 +206,11 @@ fun MigrationListItem(
     chapterCount: Int,
     latestChapter: Double?,
     onClick: () -> Unit,
+    // KMK -->
+    newChapters: Int? = null,
+    lostChapters: Int? = null,
+    lowConfidence: Boolean = false,
+    // KMK <--
 ) {
     Column(
         modifier = modifier
@@ -221,17 +242,89 @@ fun MigrationListItem(
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter),
             )
-            Text(
+            // KMK -->
+            // Long-press peeks at the full title. Only consumes the press when the long press
+            // actually fires, so quick taps still reach the card's own click handler.
+            var showTitlePeek by remember(manga.id) { mutableStateOf(false) }
+            var titleAnchor by remember(manga.id) { mutableStateOf(IntRect.Zero) }
+            Box(
                 modifier = Modifier
-                    .padding(8.dp)
-                    .align(Alignment.BottomStart),
-                text = manga.title,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 2,
-                style = MaterialTheme.typography.labelMedium,
-            )
+                    .align(Alignment.BottomStart)
+                    .onGloballyPositioned {
+                        titleAnchor = with(it.boundsInWindow()) {
+                            IntRect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
+                        }
+                    }
+                    .pointerInput(manga.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            if (awaitLongPressOrCancellation(down.id) != null) {
+                                down.consume()
+                                showTitlePeek = true
+                            }
+                        }
+                    },
+            ) {
+                Text(
+                    modifier = Modifier.padding(8.dp),
+                    text = manga.title,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                if (showTitlePeek) {
+                    Popup(
+                        popupPositionProvider = remember {
+                            object : PopupPositionProvider {
+                                override fun calculatePosition(
+                                    anchorBounds: IntRect,
+                                    windowSize: IntSize,
+                                    layoutDirection: LayoutDirection,
+                                    popupContentSize: IntSize,
+                                ): IntOffset {
+                                    val x = (titleAnchor.center.x - popupContentSize.width / 2)
+                                        .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                                    val y = (titleAnchor.top - popupContentSize.height - 8)
+                                        .coerceAtLeast(0)
+                                    return IntOffset(x, y)
+                                }
+                            }
+                        },
+                        onDismissRequest = { showTitlePeek = false },
+                        properties = PopupProperties(focusable = false),
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shape = RoundedCornerShape(8.dp),
+                            tonalElevation = 3.dp,
+                        ) {
+                            Text(
+                                text = manga.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            // KMK <--
             BadgeGroup(modifier = Modifier.padding(4.dp)) {
                 Badge(text = "$chapterCount")
+                // KMK -->
+                if (newChapters != null && newChapters > 0) {
+                    Badge(
+                        text = stringResource(KMR.strings.migrationListScreen_newChaptersBadge, newChapters),
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                if (lostChapters != null && lostChapters > 0) {
+                    Badge(
+                        text = stringResource(KMR.strings.migrationListScreen_lostChaptersBadge, lostChapters),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                // KMK <--
             }
         }
 
@@ -258,6 +351,17 @@ fun MigrationListItem(
                 maxLines = 1,
                 style = MaterialTheme.typography.bodyMedium,
             )
+            // KMK -->
+            if (lowConfidence) {
+                Text(
+                    text = stringResource(KMR.strings.migrationListScreen_lowConfidenceLabel),
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            // KMK <--
         }
     }
 }
@@ -311,6 +415,11 @@ fun MigrationListItemResult(
                     source = result.source,
                     chapterCount = result.chapterCount,
                     latestChapter = result.latestChapter,
+                    // KMK -->
+                    newChapters = result.newChapters,
+                    lostChapters = result.lostChapters,
+                    lowConfidence = result.confidence != MigrationListScreenModel.MatchConfidence.HIGH,
+                    // KMK <--
                     onClick = { onItemClick(result.manga) },
                 )
             }

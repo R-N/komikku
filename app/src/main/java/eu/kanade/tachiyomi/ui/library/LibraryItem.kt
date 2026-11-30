@@ -17,6 +17,7 @@ data class LibraryItem(
     // KMK -->
     val useLangIcon: Boolean = true,
     val source: Source? = null,
+    val isStale: Boolean = false,
     // KMK <--
     private val sourceManager: SourceManager = Injekt.get(),
 ) {

@@ -4,6 +4,8 @@ import eu.kanade.domain.source.interactor.SetMigrateSorting
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.models.MigrationLatestChapterFilter
+import mihon.domain.migration.models.MigrationMatchMode
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
@@ -52,6 +54,9 @@ class SourcePreferences(
 
     // KMK -->
     fun hideInLibraryFeedItems() = preferenceStore.getBoolean("feed_hide_in_library_items", false)
+
+    /** Moves source search results whose title matches the query to the top. */
+    fun rankSearchResultsByTitle() = preferenceStore.getBoolean("rank_search_results_by_title", true)
     // KMK <--
 
     @Deprecated("Use ExtensionRepoRepository instead", replaceWith = ReplaceWith("ExtensionRepoRepository.getAll()"))
@@ -88,6 +93,35 @@ class SourcePreferences(
 
     // KMK -->
     fun migrationSmartSearchSingleEntry() = preferenceStore.getBoolean("migration_smart_search_single_entry", false)
+
+    /** Defaults to the legacy [migrationHideWithoutUpdates] switch so existing users keep their setting. */
+    fun migrationLatestChapterFilter() = preferenceStore.getEnum(
+        "migration_latest_chapter_filter",
+        if (migrationHideWithoutUpdates().get()) {
+            MigrationLatestChapterFilter.HIDE_NOT_NEWER
+        } else {
+            MigrationLatestChapterFilter.SHOW_ALL
+        },
+    )
+
+    /** Defaults to the legacy [migrationPrioritizeByChapters] behavior so existing users keep their setting. */
+    fun migrationMatchMode() = preferenceStore.getEnum(
+        "migration_match_mode",
+        if (migrationPrioritizeByChapters().get()) {
+            MigrationMatchMode.HIGHEST_CHAPTER
+        } else {
+            MigrationMatchMode.SOURCE_PRIORITY
+        },
+    )
+
+    /** Number of top smart-search results kept per source, reused by manual search. 0 disables caching. */
+    fun migrationCachedResultsPerSource() = preferenceStore.getInt("migration_cached_results_per_source", 0)
+
+    /** Last source health check results, see `SourceHealth.encode`. */
+    fun migrationSourceHealth() = preferenceStore.getStringSet(
+        Preference.appStateKey("migration_source_health"),
+        emptySet(),
+    )
 
     fun globalSearchPinnedState() = preferenceStore.getEnum(
         Preference.appStateKey("global_search_pinned_toggle_state"),

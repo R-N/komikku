@@ -28,6 +28,9 @@ dependencies {
     implementation(kotlinx.bundles.serialization)
 
     implementation(libs.unifile)
+    // KMK -->
+    implementation(libs.stringSimilarity)
+    // KMK <--
 
     api(libs.sqldelight.android.paging)
 

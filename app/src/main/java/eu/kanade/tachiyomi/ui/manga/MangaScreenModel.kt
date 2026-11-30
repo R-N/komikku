@@ -110,6 +110,7 @@ import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
+import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -128,6 +129,7 @@ import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.service.calculateChapterGap
 import tachiyomi.domain.chapter.service.getChapterSort
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.InsertLibraryUpdateErrors
@@ -186,6 +188,7 @@ class MangaScreenModel(
     // KMK -->
     private val sourcePreferences: SourcePreferences = Injekt.get(),
     private val downloadProvider: DownloadProvider = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     // KMK <--
     private val trackerManager: TrackerManager = Injekt.get(),
     private val trackChapter: TrackChapter = Injekt.get(),
@@ -1467,6 +1470,25 @@ class MangaScreenModel(
         }
         toggleAllSelection(false)
     }
+
+    // KMK -->
+    /** Toggles whether this entry's downloads are protected from automatic deletion. */
+    fun toggleKeepDownloadsManga() {
+        val state = successState ?: return
+        // Merged entries delete per child entry, so mark those too
+        val ids = (listOf(state.manga.id) + state.mergedData?.manga?.keys.orEmpty()).map(Long::toString)
+        downloadPreferences.keepDownloadsManga().getAndSet { kept ->
+            if (state.manga.id.toString() in kept) kept - ids.toSet() else kept + ids
+        }
+    }
+
+    /** Protects (or stops protecting) [chapters] downloads from automatic deletion. */
+    fun setChaptersKeepDownloaded(chapters: List<Chapter>, keep: Boolean) {
+        val ids = chapters.map { it.id.toString() }.toSet()
+        downloadPreferences.keepDownloadsChapters().getAndSet { kept -> if (keep) kept + ids else kept - ids }
+        toggleAllSelection(false)
+    }
+    // KMK <--
 
     /**
      * Deletes the given list of chapter.

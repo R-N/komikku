@@ -1,6 +1,10 @@
 package tachiyomi.domain.library.model
 
+import eu.kanade.tachiyomi.source.model.SManga
+import tachiyomi.domain.manga.interactor.FetchInterval
 import tachiyomi.domain.manga.model.Manga
+import kotlin.math.absoluteValue
+import kotlin.time.Duration.Companion.days
 
 data class LibraryManga(
     val manga: Manga,
@@ -31,4 +35,21 @@ data class LibraryManga(
         get() = bookmarkCount > 0
 
     val hasStarted = readCount > 0
+
+    // KMK -->
+    /**
+     * Whether no new chapter appeared for longer than [multiplier] times the entry's usual release
+     * interval ([Manga.fetchInterval], the median gap between its latest chapters).
+     * Only ongoing entries can be stale; entries with unknown/disabled interval never are.
+     */
+    fun isStale(multiplier: Int, now: Long): Boolean {
+        if (multiplier <= 0) return false
+        if (manga.status.toInt() != SManga.ONGOING) return false
+        val interval = manga.fetchInterval.absoluteValue
+        if (interval == 0 || interval >= FetchInterval.MANUAL_DISABLE) return false
+        val latestNewChapter = latestUpload.takeIf { it > 0 } ?: chapterFetchedAt
+        if (latestNewChapter <= 0) return false
+        return now - latestNewChapter > (interval * multiplier).days.inWholeMilliseconds
+    }
+    // KMK <--
 }

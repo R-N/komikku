@@ -20,7 +20,15 @@ interface SourceRepository {
 
     fun getSourcesWithNonLibraryManga(): Flow<List<SourceWithCount>>
 
-    fun search(sourceId: Long, query: String, filterList: FilterList): SourcePagingSource
+    fun search(
+        sourceId: Long,
+        query: String,
+        filterList: FilterList,
+        // KMK -->
+        /** Move results whose title matches [query] to the top of each page. */
+        rankByTitle: Boolean = false,
+        // KMK <--
+    ): SourcePagingSource
 
     fun getPopular(sourceId: Long): SourcePagingSource
 

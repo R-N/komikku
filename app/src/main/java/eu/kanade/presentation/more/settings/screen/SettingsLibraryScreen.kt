@@ -233,6 +233,20 @@ object SettingsLibraryScreen : SearchableSettings {
                     preference = libraryPreferences.showUpdatingProgressBanner(),
                     title = stringResource(KMR.strings.pref_show_updating_progress_banner),
                 ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = libraryPreferences.staleThreshold(),
+                    entries = listOf(0, 2, 3, 4, 6, 8, 12)
+                        .associateWith {
+                            if (it == 0) {
+                                stringResource(MR.strings.off)
+                            } else {
+                                stringResource(KMR.strings.pref_stale_threshold_entry, it)
+                            }
+                        }
+                        .toImmutableMap(),
+                    title = stringResource(KMR.strings.pref_stale_threshold),
+                    subtitle = stringResource(KMR.strings.pref_stale_threshold_summary),
+                ),
                 // KMK <--
             ),
         )

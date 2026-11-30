@@ -109,6 +109,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withNonCancellableContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.interactor.GetRemoteManga
 import tachiyomi.domain.source.model.StubSource
@@ -117,6 +118,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -265,6 +267,11 @@ class MangaScreen(
         val isHentaiEnabled: Boolean = Injekt.get<ExhPreferences>().isHentaiEnabled().get()
         val isConfigurableSource = successState.source.anyIs<ConfigurableSource>() ||
             (successState.source.isEhBasedSource() && isHentaiEnabled)
+
+        val downloadPreferences = remember { Injekt.get<DownloadPreferences>() }
+        val keptManga by downloadPreferences.keepDownloadsManga().collectAsState()
+        val keptChapters by downloadPreferences.keepDownloadsChapters().collectAsState()
+        val keptChapterIds = remember(keptChapters) { keptChapters.mapNotNull { it.toLongOrNull() }.toSet() }
         // KMK <--
 
         MangaScreen(
@@ -461,6 +468,10 @@ class MangaScreen(
             coverRatio = coverRatio,
             onPaletteScreenClick = { navigator.push(PaletteScreen(successState.seedColor?.toArgb())) },
             hazeState = hazeState,
+            keepDownloads = successState.manga.id.toString() in keptManga,
+            keptChapterIds = keptChapterIds,
+            onToggleKeepDownloads = screenModel::toggleKeepDownloadsManga,
+            onMultiKeepDownloadedClicked = screenModel::setChaptersKeepDownloaded,
             // KMK <--
         )
 

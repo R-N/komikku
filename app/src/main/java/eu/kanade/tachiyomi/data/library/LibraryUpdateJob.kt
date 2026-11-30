@@ -463,17 +463,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         }
                                         clearErrorFromDB(mangaId = manga.id)
                                     } catch (e: Throwable) {
-                                        val errorMessage = when (e) {
-                                            is NoChaptersException ->
-                                                context.stringResource(MR.strings.no_chapters_error)
-                                            // failedUpdates will already have the source,
-                                            // don't need to copy it into the message
-                                            is SourceNotInstalledException -> context.stringResource(
-                                                MR.strings.loader_not_implemented_error,
-                                            )
-
-                                            else -> e.message
-                                        }
+                                        // KMK -->
+                                        val errorMessage = e.toUpdateErrorMessage(context)
+                                        // KMK <--
                                         writeErrorToDB(manga to errorMessage)
                                         failedUpdates.add(manga to errorMessage)
                                     }
@@ -672,13 +664,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     }
 
     private suspend fun writeErrorToDB(error: Pair<Manga, String?>) {
-        val errorMessage = error.second ?: context.stringResource(MR.strings.unknown_error)
-        val errorMessageId = insertLibraryUpdateErrorMessages.insert(
-            libraryUpdateErrorMessage = LibraryUpdateErrorMessage(-1L, errorMessage),
-        )
-
         insertLibraryUpdateErrors.upsert(
-            LibraryUpdateError(id = -1L, mangaId = error.first.id, messageId = errorMessageId),
+            mangaId = error.first.id,
+            message = error.second ?: context.stringResource(MR.strings.unknown_error),
         )
     }
 
@@ -899,3 +887,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // KMK <--
     }
 }
+
+// KMK -->
+/** User facing message of a failed entry update, as stored in library update errors. */
+fun Throwable.toUpdateErrorMessage(context: Context): String? = when (this) {
+    is NoChaptersException -> context.stringResource(MR.strings.no_chapters_error)
+    // Failed updates already show the source, don't need to copy it into the message
+    is SourceNotInstalledException -> context.stringResource(MR.strings.loader_not_implemented_error)
+    else -> message
+}
+// KMK <--

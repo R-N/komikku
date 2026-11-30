@@ -179,6 +179,17 @@ private fun ColumnScope.FilterPage(
         onClick = { screenModel.toggleFilter(LibraryPreferences::filterLewd) },
     )
     // SY <--
+    // KMK -->
+    val staleThreshold by screenModel.libraryPreferences.staleThreshold().collectAsState()
+    if (staleThreshold > 0) {
+        val filterStale by screenModel.libraryPreferences.filterStale().collectAsState()
+        TriStateItem(
+            label = stringResource(KMR.strings.action_filter_stale),
+            state = filterStale,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterStale) },
+        )
+    }
+    // KMK <--
 
     // KMK -->
     CategoriesFilter(

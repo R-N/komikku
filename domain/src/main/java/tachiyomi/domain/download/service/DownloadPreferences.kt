@@ -28,6 +28,14 @@ class DownloadPreferences(
 
     fun removeExcludeCategories() = preferenceStore.getStringSet(REMOVE_EXCLUDE_CATEGORIES_PREF_KEY, emptySet())
 
+    // KMK -->
+    /** Manga ids whose downloads are never deleted automatically. */
+    fun keepDownloadsManga() = preferenceStore.getStringSet("keep_downloads_manga", emptySet())
+
+    /** Chapter ids whose downloads are never deleted automatically. */
+    fun keepDownloadsChapters() = preferenceStore.getStringSet("keep_downloads_chapters", emptySet())
+    // KMK <--
+
     fun downloadNewChapters() = preferenceStore.getBoolean("download_new", false)
 
     fun downloadNewChapterCategories() = preferenceStore.getStringSet(DOWNLOAD_NEW_CATEGORIES_PREF_KEY, emptySet())

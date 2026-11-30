@@ -48,6 +48,7 @@ import tachiyomi.domain.source.interactor.ReorderFeed
 import tachiyomi.domain.source.model.FeedSavedSearch
 import tachiyomi.domain.source.model.SavedSearch
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.source.service.TitleSimilarity
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import xyz.nulldev.ts.api.http.serializer.FilterSerializer
@@ -307,7 +308,15 @@ open class FeedScreenModel(
                                 .distinctBy { it.url }
                                 .let { networkToLocalManga(it) }
                                 // KMK -->
-                                .filter { !hideInLibraryFeedItems.get() || !it.favorite },
+                                .filter { !hideInLibraryFeedItems.get() || !it.favorite }
+                                .let { results ->
+                                    val query = itemUI.savedSearch?.query
+                                    if (query.isNullOrBlank() || !sourcePreferences.rankSearchResultsByTitle().get()) {
+                                        results
+                                    } else {
+                                        TitleSimilarity.rerank(query, results) { it.title }
+                                    }
+                                },
                             // KMK <--
                         )
                     }
